@@ -34,6 +34,7 @@ namespace TinySaasWebApi
 
             // add global singleton service
             services.AddSingleton<AppSingleton>();
+            services.AddTenantScoped<TenantSingleton>();
 
             services.AddControllers();
         }
@@ -41,7 +42,7 @@ namespace TinySaasWebApi
         // This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
         public void Configure(IApplicationBuilder app)
         {
-            // enable multitenant support, with missing tenant handler and tenant container
+            // Resolve the tenant before any middleware that needs tenant services.
             app.UseMultitenancy<SimpleTenant>()
                 .UseMissingTenantHandler<RedirectMissingTenantHandler, RedirectMissingTenantOptions>(options => options.RedirectUrl = "https://github.com/mimam419");
             app.UseRouting();

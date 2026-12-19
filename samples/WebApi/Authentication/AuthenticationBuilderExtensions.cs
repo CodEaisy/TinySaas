@@ -1,5 +1,4 @@
-﻿using System;
-using Microsoft.AspNetCore.Authentication;
+﻿using Microsoft.AspNetCore.Authentication;
 
 namespace CodEaisy.TinySaas.Samples.WebApi.Authentication
 {
@@ -9,11 +8,10 @@ namespace CodEaisy.TinySaas.Samples.WebApi.Authentication
         /// adds simple auth
         /// </summary>
         /// <param name="authenticationBuilder"></param>
-        /// <param name="options"></param>
         /// <returns>authentication builder</returns>
-        public static AuthenticationBuilder AddSimpleAuth(this AuthenticationBuilder authenticationBuilder, Action<SimpleAuthenticationOptions> options)
+        public static AuthenticationBuilder AddSimpleAuth(this AuthenticationBuilder authenticationBuilder)
         {
-            return authenticationBuilder.AddScheme<SimpleAuthenticationOptions, SimpleAuthenticationHandler>(SimpleAuthenticationOptions.DefaultScheme, options);
+            return authenticationBuilder.AddScheme<SimpleAuthenticationOptions, SimpleAuthenticationHandler>(SimpleAuthenticationOptions.DefaultScheme, _ => { });
         }
     }
 }

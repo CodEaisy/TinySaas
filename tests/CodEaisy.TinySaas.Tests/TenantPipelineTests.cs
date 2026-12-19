@@ -5,11 +5,13 @@ using System.Threading;
 using System.Threading.Tasks;
 using CodEaisy.TinySaas.Extensions;
 using CodEaisy.TinySaas.Interfaces;
+using CodEaisy.TinySaas.Resolvers;
 using CodEaisy.TinySaas.Samples.WebApi;
+using CodEaisy.TinySaas.Stores;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace CodEaisy.TinySaas.Tests;
@@ -17,84 +19,128 @@ namespace CodEaisy.TinySaas.Tests;
 public class TenantPipelineTests
 {
     [Fact]
-    public async Task ConcurrentRequestsResolveOnceAndShareOnlyTheTenantSingleton()
+    public async Task ConcurrentRequestsResolveOnceAndShareOnlyTheTenantService()
     {
-        var configurations = 0;
+        var activations = 0;
         var resolver = new AsyncResolver();
-        var singletons = new ConcurrentBag<TenantSingleton>();
-        var scopes = new ConcurrentBag<RequestResource>();
-        using var host = new HostBuilder()
-            .ConfigureServices(services => services.AddSingleton<ITenantService<SimpleTenant>>(resolver))
-            .ConfigureMultitenancy<SimpleTenant>((tenant, services) =>
+        var tenants = new ConcurrentBag<TenantService>();
+        var requests = new ConcurrentBag<RequestResource>();
+        await using var root = Build(services =>
+        {
+            services.AddSingleton<ITenantService<SimpleTenant>>(resolver);
+            services.AddTenantScoped((_, tenant) =>
             {
-                Interlocked.Increment(ref configurations);
-                services.AddSingleton<TenantSingleton>();
-                services.AddScoped<RequestResource>();
-            })
-            .Build();
+                Interlocked.Increment(ref activations);
+                return new TenantService(tenant.Identifier);
+            });
+            services.AddScoped<RequestResource>();
+        });
 
-        var pipeline = Pipeline(host, context =>
+        var pipeline = Pipeline(root, context =>
         {
             var services = context.RequestServices;
-            singletons.Add(services.GetRequiredService<TenantSingleton>());
+            tenants.Add(services.GetRequiredService<TenantService>());
             var resource = services.GetRequiredService<RequestResource>();
             Assert.Same(resource, services.GetRequiredService<RequestResource>());
-            scopes.Add(resource);
+            requests.Add(resource);
             return Task.CompletedTask;
         });
 
-        const int requests = 64;
-        await Task.WhenAll(Enumerable.Range(0, requests).Select(_ =>
-            pipeline(new DefaultHttpContext { RequestServices = host.Services })));
+        const int count = 64;
+        await Task.WhenAll(Enumerable.Range(0, count).Select(_ => pipeline(new DefaultHttpContext())));
 
-        Assert.Equal(requests, resolver.Calls);
-        Assert.Equal(1, configurations);
-        Assert.Single(singletons.Distinct());
-        Assert.Equal(requests, scopes.Distinct().Count());
-        Assert.All(scopes, resource => Assert.Equal(1, resource.Disposals));
+        Assert.Equal(count, resolver.Calls);
+        Assert.Equal(1, activations);
+        Assert.Equal(count, tenants.Count);
+        Assert.All(tenants, tenant => Assert.Same(tenants.First(), tenant));
+        Assert.Equal(count, requests.Distinct().Count());
+        Assert.All(requests, resource => Assert.Equal(1, resource.Disposals));
     }
 
     [Fact]
-    public async Task PresetTenantSkipsResolutionAndFailureRestoresRequestServices()
+    public async Task RequestScopeAndApplicationRegistrationsSurviveTenantResolution()
     {
-        using var host = new HostBuilder()
-            .ConfigureMultitenancy<SimpleTenant>((_, services) => services.AddScoped<RequestResource>())
-            .Build();
-        var context = Request(host, "a");
-        RequestResource resource = null;
-        var pipeline = Pipeline(host, ctx =>
+        await using var root = Build(services =>
         {
-            resource = ctx.RequestServices.GetRequiredService<RequestResource>();
+            services.AddSingleton<UnusedService>();
+            services.AddSingleton(typeof(Shared<>));
+            services.AddKeyedSingleton<Shared<int>>("app");
+            services.AddScoped<RequestResource>();
+            services.AddTransient<Transient>();
+            services.AddTenantScoped<ITenantServiceMarker, TenantImplementation>();
+            services.AddScoped<Consumer>();
+        });
+
+        var pipeline = Pipeline(root, context =>
+        {
+            var provider = context.RequestServices;
+            var consumer = provider.GetRequiredService<Consumer>();
+            Assert.Same(context.Items["original"], provider);
+            Assert.Same(context.Items["request"], consumer.Request);
+            Assert.Same(root.GetRequiredService<Shared<int>>(), consumer.Tenant.Shared);
+            Assert.Same(root.GetRequiredKeyedService<Shared<int>>("app"),
+                provider.GetRequiredKeyedService<Shared<int>>("app"));
+            Assert.NotSame(provider.GetRequiredService<Transient>(), provider.GetRequiredService<Transient>());
+            return Task.CompletedTask;
+        }, beforeResolution: context =>
+        {
+            context.Items["original"] = context.RequestServices;
+            context.Items["request"] = context.RequestServices.GetRequiredService<RequestResource>();
+        });
+
+        await pipeline(Request("a"));
+        await pipeline(Request("b"));
+    }
+
+    [Fact]
+    public async Task PresetTenantSkipsResolutionAndFailureDisposesRequestOnly()
+    {
+        var resolver = new AsyncResolver();
+        await using var root = Build(services =>
+        {
+            services.AddSingleton<ITenantService<SimpleTenant>>(resolver);
+            services.AddScoped<RequestResource>();
+            services.AddTenantScoped<SharedResource>();
+        });
+        RequestResource request = null;
+        SharedResource tenant = null;
+        var pipeline = Pipeline(root, ctx =>
+        {
+            request = ctx.RequestServices.GetRequiredService<RequestResource>();
+            tenant = ctx.RequestServices.GetRequiredService<ITenantScoped<SharedResource>>().Value;
             throw new InvalidOperationException("downstream");
         });
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline(context));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline(Request("a")));
         Assert.Equal("downstream", error.Message);
-        Assert.Same(host.Services, context.RequestServices);
-        Assert.Equal(1, resource.Disposals);
+        Assert.Equal(0, resolver.Calls);
+        Assert.Equal(1, request.Disposals);
+        Assert.Equal(0, tenant.Disposals);
     }
 
     [Fact]
     public async Task HostOwnsSharedSingletonAndDisposesEachTenantExactlyOnce()
     {
-        var host = new HostBuilder()
-            .ConfigureServices(services => services.AddSingleton<SharedResource>())
-            .ConfigureMultitenancy<SimpleTenant>((_, services) => services.AddSingleton<RequestResource>())
-            .Build();
-
-        var shared = host.Services.GetRequiredService<SharedResource>();
+        var root = Build(services =>
+        {
+            services.AddSingleton<SharedResource>();
+            services.AddTenantScoped<RequestResource>();
+        });
+        var shared = root.GetRequiredService<SharedResource>();
         var resources = new ConcurrentBag<RequestResource>();
-        var pipeline = Pipeline(host, ctx =>
+        var pipeline = Pipeline(root, ctx =>
         {
             Assert.Same(shared, ctx.RequestServices.GetRequiredService<SharedResource>());
-            resources.Add(ctx.RequestServices.GetRequiredService<RequestResource>());
+            var resource = ctx.RequestServices.GetRequiredService<ITenantScoped<RequestResource>>().Value;
+            resources.Add(resource);
             return Task.CompletedTask;
         });
 
-        await using ((IAsyncDisposable)host)
+        await using (root)
         {
-            await pipeline(Request(host, "a"));
-            await pipeline(Request(host, "A"));
+            await pipeline(Request("a"));
+            await pipeline(Request("A"));
+            await pipeline(Request("a"));
             Assert.Equal(2, resources.Distinct().Count());
             Assert.All(resources, resource => Assert.Equal(0, resource.Disposals));
         }
@@ -104,105 +150,231 @@ public class TenantPipelineTests
     }
 
     [Fact]
-    public async Task FailedConfigurationIsRetried()
+    public async Task DisposableFactoryResultCannotBeCapturedByRequest()
+    {
+        var resource = new SharedResource();
+        var root = Build(services => services.AddTenantScoped<object>(_ => resource));
+        await using (root)
+        {
+            var pipeline = Pipeline(root, ctx =>
+            {
+                var error = Assert.Throws<InvalidOperationException>(() => ctx.RequestServices.GetRequiredService<object>());
+                Assert.Contains("ITenantScoped", error.Message);
+                Assert.Same(resource, ctx.RequestServices.GetRequiredService<ITenantScoped<object>>().Value);
+                return Task.CompletedTask;
+            });
+
+            await pipeline(Request("a"));
+            Assert.Equal(0, resource.Disposals);
+        }
+        Assert.Equal(1, resource.Disposals);
+    }
+
+    [Fact]
+    public async Task FailedTenantFactoryIsRetried()
     {
         var calls = 0;
-        using var host = new HostBuilder()
-            .ConfigureMultitenancy<SimpleTenant>((_, services) =>
-            {
-                if (++calls == 1)
-                    throw new InvalidOperationException("configuration");
-                services.AddSingleton<TenantSingleton>();
-            })
-            .Build();
-        var pipeline = Pipeline(host, ctx =>
+        await using var root = Build(services => services.AddTenantScoped((_, tenant) =>
         {
-            ctx.RequestServices.GetRequiredService<TenantSingleton>();
+            if (++calls == 1)
+                throw new InvalidOperationException("configuration");
+            return new TenantService(tenant.Identifier);
+        }));
+        var pipeline = Pipeline(root, ctx =>
+        {
+            Assert.Equal("a", ctx.RequestServices.GetRequiredService<TenantService>().Identifier);
             return Task.CompletedTask;
         });
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline(Request(host, "a")));
-        await pipeline(Request(host, "a"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline(Request("a")));
+        await pipeline(Request("a"));
         Assert.Equal(2, calls);
     }
 
     [Fact]
-    public async Task DisabledTenantNeverConfiguresServices()
+    public async Task MissingAndDisabledTenantsCannotActivateTenantServices()
     {
-        using var host = new HostBuilder()
-            .ConfigureServices(services => services.AddSingleton<ITenantService<SimpleTenant>>(new AsyncResolver(false)))
-            .ConfigureMultitenancy<SimpleTenant>((_, _) => Assert.Fail("Unexpected tenant configuration"))
-            .Build();
+        await using var root = Build(services =>
+        {
+            services.AddSingleton<ITenantService<SimpleTenant>>(new AsyncResolver(false));
+            services.AddTenantScoped<UnusedService>();
+        });
 
-        var pipeline = Pipeline(host, ctx =>
+        var pipeline = Pipeline(root, ctx =>
         {
             Assert.Null(ctx.GetCurrentTenant<SimpleTenant>());
-            Assert.Same(host.Services, ctx.RequestServices);
+            var error = Assert.Throws<InvalidOperationException>(() => ctx.RequestServices.GetRequiredService<UnusedService>());
+            Assert.Contains("enabled tenant", error.Message);
             return Task.CompletedTask;
         });
-        await pipeline(new DefaultHttpContext { RequestServices = host.Services });
+        await pipeline(new DefaultHttpContext());
+        await using var scope = root.CreateAsyncScope();
+        Assert.Throws<InvalidOperationException>(() => scope.ServiceProvider.GetRequiredService<UnusedService>());
     }
 
     [Fact]
-    public async Task EmptyTenantConfigurationReusesTheOriginalScope()
+    public async Task EachTenantRegistrationKeepsItsPlaceInTheCollection()
     {
-        using var host = new HostBuilder().ConfigureMultitenancy<SimpleTenant>((_, _) => { }).Build();
-        var pipeline = Pipeline(host, ctx =>
+        await using var root = Build(services =>
         {
-            Assert.Same(host.Services, ctx.RequestServices);
-            return Task.CompletedTask;
+            services.AddSingleton(new TenantService("app"));
+            services.AddKeyedSingleton("key", new TenantService("keyed"));
+            services.AddTenantScoped(_ => new TenantService("one"));
+            services.AddTenantScoped(_ => new TenantService("two"));
         });
-        await pipeline(Request(host, "a"));
-    }
 
-    [Fact]
-    public async Task TenantPreservesApplicationRegistrationOrderKeysAndLazyActivation()
-    {
-        using var host = new HostBuilder()
-            .ConfigureServices(services =>
-            {
-                services.AddSingleton<UnusedService>();
-                services.AddSingleton<TenantSingleton>();
-                services.AddSingleton<TenantSingleton>();
-                services.AddKeyedSingleton<TenantSingleton>("key");
-            })
-            .ConfigureMultitenancy<SimpleTenant>((_, services) => services.AddSingleton<TenantSingleton>())
-            .Build();
-
-        var shared = host.Services.GetServices<TenantSingleton>().ToArray();
-        var keyed = host.Services.GetRequiredKeyedService<TenantSingleton>("key");
-        var pipeline = Pipeline(host, ctx =>
+        var pipeline = Pipeline(root, ctx =>
         {
             var services = ctx.RequestServices;
-            var instances = services.GetServices<TenantSingleton>().ToArray();
-            Assert.Equal(3, instances.Length);
-            Assert.Same(shared[0], instances[0]);
-            Assert.Same(shared[1], instances[1]);
-            Assert.Same(services.GetRequiredService<TenantSingleton>(), instances[2]);
-            Assert.NotSame(shared[1], instances[2]);
-            Assert.Same(keyed, services.GetRequiredKeyedService<TenantSingleton>("key"));
+            var keyed = Assert.Single(services.GetKeyedServices<TenantService>(KeyedService.AnyKey));
+            Assert.Equal("keyed", keyed.Identifier);
+            var instances = services.GetServices<TenantService>().ToArray();
+            Assert.Equal(new[] { "app", "one", "two" }, instances.Select(service => service.Identifier));
+            Assert.Same(services.GetRequiredService<TenantService>(), instances[2]);
             return Task.CompletedTask;
         });
-
-        await pipeline(Request(host, "a"));
+        await pipeline(Request("a"));
     }
 
-    private sealed class UnusedService
+    [Fact]
+    public async Task RootCannotCaptureTheFirstTenantWhenScopeValidationIsDisabled()
     {
-        public UnusedService() => throw new InvalidOperationException("Unexpected eager activation.");
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddMultitenancy<SimpleTenant, ConfigTenantStore<SimpleTenant>, HeaderResolutionStrategy>();
+        services.AddTenantScoped((_, tenant) => new TenantService(tenant.Identifier));
+        await using var root = services.BuildServiceProvider();
+
+        var pipeline = Pipeline(root, ctx =>
+        {
+            Assert.Throws<InvalidOperationException>(() => root.GetRequiredService<TenantService>());
+            Assert.Equal(ctx.GetCurrentTenant<SimpleTenant>().Identifier,
+                ctx.RequestServices.GetRequiredService<TenantService>().Identifier);
+            return Task.CompletedTask;
+        });
+        await pipeline(Request("a"));
+        await pipeline(Request("b"));
     }
 
-    private static RequestDelegate Pipeline(IHost host, RequestDelegate endpoint)
+    [Fact]
+    public async Task TenantOptionsComposeAndValidateIndependently()
     {
-        var app = new ApplicationBuilder(host.Services);
+        await using var root = Build(services =>
+        {
+            services.Configure<Settings>(options => options.Value = "app");
+            services.PostConfigureTenant<Settings>((_, options) => options.Value += "!");
+            services.ConfigureTenant<Settings>((tenant, options) => options.Value += tenant.Identifier);
+            services.ConfigureTenant<Settings>((_, options) => options.Value += "2");
+            services.ValidateTenant<Settings>((tenant, _) => tenant.Identifier != "invalid", "Invalid tenant");
+        });
+
+        var pipeline = Pipeline(root, ctx =>
+        {
+            var id = ctx.GetCurrentTenant<SimpleTenant>().Identifier;
+            var options = ctx.RequestServices.GetRequiredService<IOptions<Settings>>();
+            Assert.Equal("app" + id + "2!", options.Value.Value);
+            return Task.CompletedTask;
+        });
+        await pipeline(Request("a"));
+        await Assert.ThrowsAsync<OptionsValidationException>(() => pipeline(Request("invalid")));
+        await pipeline(Request("b"));
+        await pipeline(Request("a"));
+    }
+
+    [Fact]
+    public async Task IdleEvictionProtectsActiveRequestsAndRecreatesReleasedResources()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        await using var root = Build(services =>
+        {
+            services.AddSingleton<TimeProvider>(clock);
+            services.AddTenantScoped<RequestResource>();
+            services.AddTenantScoped(provider => new ConsumerResource(
+                provider.GetRequiredService<ITenantScoped<RequestResource>>().Value));
+        });
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        RequestResource active = null;
+        RequestResource idle = null;
+        var held = Pipeline(root, async ctx =>
+        {
+            active = ctx.RequestServices.GetRequiredService<ConsumerResource>().Resource;
+            entered.SetResult();
+            await finish.Task;
+        })(Request("active"));
+        try
+        {
+            await entered.Task;
+            var visit = Pipeline(root, ctx =>
+            {
+                idle = ctx.RequestServices.GetRequiredService<ConsumerResource>().Resource;
+                return Task.CompletedTask;
+            });
+            await visit(Request("idle"));
+            var first = idle;
+            var minutes = int.Parse(Environment.GetEnvironmentVariable("TINYSAAS_TENANT_IDLE_TIMEOUT_MINUTES") ?? "30");
+            clock.Advance(TimeSpan.FromMinutes(minutes - 1));
+            await visit(Request("idle"));
+            Assert.Same(first, idle);
+            clock.Advance(TimeSpan.FromMinutes(minutes));
+            await first.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(0, active.Disposals);
+            await visit(Request("idle"));
+            Assert.NotSame(first, idle);
+            Assert.Equal(1, first.Disposals);
+        }
+        finally
+        {
+            finish.TrySetResult();
+            await held;
+        }
+    }
+
+    private sealed record ConsumerResource(RequestResource Resource);
+
+    public sealed class Settings
+    {
+        public string Value { get; set; }
+    }
+
+    private static ServiceProvider Build(Action<IServiceCollection> configure)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddMultitenancy<SimpleTenant, ConfigTenantStore<SimpleTenant>, HeaderResolutionStrategy>();
+        configure(services);
+        return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+    }
+
+    private static RequestDelegate Pipeline(IServiceProvider root, RequestDelegate endpoint,
+        Action<HttpContext> beforeResolution = null)
+    {
+        var app = new ApplicationBuilder(root);
         app.UseMultitenancy<SimpleTenant>();
         app.Run(endpoint);
-        return app.Build();
+        var pipeline = app.Build();
+        var accessor = root.GetRequiredService<IHttpContextAccessor>();
+        return async context =>
+        {
+            await using var scope = root.CreateAsyncScope();
+            context.RequestServices = scope.ServiceProvider;
+            accessor.HttpContext = context;
+            try
+            {
+                beforeResolution?.Invoke(context);
+                await pipeline(context);
+            }
+            finally
+            {
+                accessor.HttpContext = null;
+            }
+        };
     }
 
-    private static DefaultHttpContext Request(IHost host, string id)
+    private static DefaultHttpContext Request(string id)
     {
-        var context = new DefaultHttpContext { RequestServices = host.Services };
+        var context = new DefaultHttpContext();
         context.SetCurrentTenant(new SimpleTenant { Identifier = id, Enabled = true });
         return context;
     }
@@ -219,14 +391,26 @@ public class TenantPipelineTests
         }
     }
 
-    private sealed class TenantSingleton { }
+    private sealed record TenantService(string Identifier);
+    private sealed class Shared<T> { }
+    private sealed class Transient { }
+    private interface ITenantServiceMarker { Shared<int> Shared { get; } }
+    private sealed record TenantImplementation(Shared<int> Shared) : ITenantServiceMarker;
+    private sealed record Consumer(RequestResource Request, ITenantServiceMarker Tenant);
+
+    private sealed class UnusedService
+    {
+        public UnusedService() => throw new InvalidOperationException("Unexpected eager activation.");
+    }
 
     private sealed class RequestResource : IAsyncDisposable
     {
         public int Disposals;
+        public TaskCompletionSource Disposed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public ValueTask DisposeAsync()
         {
             Interlocked.Increment(ref Disposals);
+            Disposed.TrySetResult();
             return ValueTask.CompletedTask;
         }
     }

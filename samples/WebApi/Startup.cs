@@ -10,7 +10,9 @@ using CodEaisy.TinySaas.MissingTenants;
 using CodEaisy.TinySaas.Samples.WebApi.Options;
 using CodEaisy.TinySaas.Samples.WebApi.Services;
 using CodEaisy.TinySaas.Authorization;
-using Microsoft.AspNetCore.Http;
+using CodEaisy.TinySaas.Samples.WebApi.Authentication;
+using CodEaisy.TinySaas.Samples.WebApi.Authorization;
+using System.Security.Claims;
 using System;
 
 namespace CodEaisy.TinySaas.Samples.WebApi
@@ -43,7 +45,14 @@ namespace CodEaisy.TinySaas.Samples.WebApi
 
             // add global singleton service
             services.AddSingleton<AppSingleton>();
+            services.AddTenantScoped<TenantSingleton>();
             services.AddScoped<AppScoped>();
+
+            services.ConfigureTenant<TenantOption>((_, options) => options.Value = Guid.NewGuid());
+
+            services.AddAuthentication(SimpleAuthenticationOptions.DefaultScheme).AddSimpleAuth();
+            services.AddAuthorization(options =>
+                options.AddPolicy(Policies.SimpleAuth, policy => policy.RequireClaim(ClaimTypes.Actor)));
 
             services.AddControllers();
         }
@@ -56,7 +65,7 @@ namespace CodEaisy.TinySaas.Samples.WebApi
                 app.UseDeveloperExceptionPage();
             }
 
-            // enable multitenant support, with missing tenant handler and tenant container
+            // Resolve the tenant before any middleware that needs tenant services.
             app.UseMultitenancy<SimpleTenant>()
                 .UseMissingTenantHandler<RedirectMissingTenantHandler, RedirectMissingTenantOptions>(options => options.RedirectUrl = "https://github.com/mimam419");
 

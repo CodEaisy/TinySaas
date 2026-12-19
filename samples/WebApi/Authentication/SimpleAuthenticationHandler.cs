@@ -1,3 +1,4 @@
+using CodEaisy.TinySaas.Interfaces;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
@@ -16,11 +17,15 @@ namespace CodEaisy.TinySaas.Samples.WebApi.Authentication
     /// </summary>
     public class SimpleAuthenticationHandler : AuthenticationHandler<SimpleAuthenticationOptions>
     {
+        private readonly ITenantAccessor _tenants;
+
         public SimpleAuthenticationHandler(
+            ITenantAccessor tenants,
             IOptionsMonitor<SimpleAuthenticationOptions> options,
             ILoggerFactory logger,
             UrlEncoder encoder) : base(options, logger, encoder)
         {
+            _tenants = tenants;
         }
 
         /// <summary>
@@ -39,7 +44,8 @@ namespace CodEaisy.TinySaas.Samples.WebApi.Authentication
 
             var providedApiKey = apiKeyHeaderValues.FirstOrDefault();
 
-            if (providedApiKey == Options.AuthSecret)
+            var secret = _tenants.GetTenant<SimpleTenant>()?.AuthSecret;
+            if (!string.IsNullOrEmpty(secret) && providedApiKey == secret)
             {
                 var claims = new List<Claim>
                 {

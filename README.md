@@ -38,10 +38,8 @@ builder.Services.Configure<ConfigTenancyOptions<Tenant>>(options =>
 });
 builder.Services.AddMultitenancy<Tenant, ConfigTenantStore<Tenant>, HeaderResolutionStrategy>();
 
-builder.Host.ConfigureMultitenancy<Tenant>((tenant, services) =>
-{
-    services.AddSingleton(new TenantInfo(tenant.Identifier, Guid.NewGuid()));
-});
+builder.Services.AddTenantScoped<TenantInfo>((_, tenant) =>
+    new TenantInfo(tenant.Identifier, Guid.NewGuid()));
 
 var app = builder.Build();
 app.UseMultitenancy<Tenant>();
@@ -67,14 +65,54 @@ Repeated requests with `TinySaasTenantId: north` return the same instance ID. Sw
 
 The [Web API sample](samples/WebApi) demonstrates configuration binding, middleware for missing tenants, options, and per-tenant authentication and authorization.
 
-## Migrating tenant registration
+## Service lifetimes
 
-The second parameter of `IMultitenantStartup<T>.ConfigureServices` and the `ConfigureMultitenancy<T>` callback is now `IServiceCollection`. Register services directly using `AddSingleton`, `AddScoped`, or `AddTransient`. Remove the previous container packages, intermediate collection and `Populate` call. The startup class overload remains available as `ConfigureMultitenancy<MultitenantStartup, Tenant>()`.
+Register services once in the application's `IServiceCollection`. TinySaas uses the built-in provider and leaves `HttpContext.RequestServices` in place. A scoped service resolved before `UseMultitenancy` has the same identity downstream.
 
-- Use `AddMultitenancy` and `UseMultitenancy` alone if you only need tenant resolution. Missing and disabled tenants continue through the application pipeline without tenant services. Add a missing-tenant handler before endpoints that require a tenant.
-- Each enabled tenant with local registrations gets one provider on first use. Identifiers are case-sensitive. Providers stay cached until host shutdown, so use stable identifiers from a trusted store. Tenant configuration runs once per identifier and may run concurrently for different tenants.
-- Closed application singletons are shared. Some registrations, including factories, disposable services and multiple implementations, can be resolved when the first tenant provider is created. The application owns their disposal. Open generic registrations (including options caches) and wildcard keyed registrations are instantiated per provider.
-- Tenant registrations follow application registrations. A single lookup returns the last registration. Scoped services resolved downstream of `UseMultitenancy` live in the tenant request scope, which is disposed when downstream middleware returns. Put multitenancy before middleware that needs tenant-specific services.
+| Registration | Lifetime |
+| --- | --- |
+| `AddSingleton<T>()` | One instance per application |
+| `AddTenantScoped<T>()` | One instance per enabled tenant identifier, created on first use |
+| `AddScoped<T>()` | One instance per DI scope, normally one per HTTP request |
+| `AddTransient<T>()` | A new instance on each resolution |
+
+To migrate from `ConfigureMultitenancy` or `IMultitenantStartup<T>`, move registrations into application startup. Use `AddTenantScoped` for former tenant singletons and a factory for values that depend on the resolved tenant. Keep regular scoped and transient registrations in the application collection. The service types are fixed at startup. The [Web API sample](samples/WebApi/Startup.cs) shows how to register tenant options and use a shared authentication scheme with tenant-specific credentials.
+
+```csharp
+services.AddTenantScoped<ITenantCatalog, TenantCatalog>();
+services.AddTenantScoped<TenantSettings>((provider, tenant) =>
+    new TenantSettings(tenant.Identifier, provider.GetRequiredService<IConfiguration>()));
+```
+
+Inject non-disposable tenant services directly into request handlers or scoped services. For services implementing `IDisposable` or `IAsyncDisposable`, inject `ITenantScoped<T>` and read `Value`. The wrapper keeps request disposal from closing an instance shared with other requests.
+
+```csharp
+services.AddTenantScoped<TenantConnectionPool>();
+
+// In a request handler
+public sealed class QueryHandler(ITenantScoped<TenantConnectionPool> pool)
+{
+    public Task RunAsync() => pool.Value.RunAsync();
+}
+```
+
+Place `UseMultitenancy` before the first tenant service lookup. Handle missing or disabled tenants before resolving these services. Resolution requires an enabled tenant with a nonempty identifier and an active request scope.
+
+The host owns one lazy DI scope per case-sensitive tenant identifier that uses tenant services. After the last DI scope using tenant services ends, the idle timer starts. A background sweep runs once per minute and disposes tenant services and cached tenant options after 30 idle minutes by default. Set `TINYSAAS_TENANT_IDLE_TIMEOUT_MINUTES` to a positive whole number (for example, `10`) before starting the application. Later requests recreate evicted services. Shutdown disposes the remaining scopes. Use stable identifiers from a trusted store. Tenant services must support concurrent requests. Their factories receive the tenant's long-lived scope, so keep request-specific dependencies in request handlers.
+
+## Tenant options
+
+Register tenant settings during startup and inject `IOptions<MailSettings>` into request services.
+
+```csharp
+services.ConfigureTenant<MailSettings>(tenant =>
+    configuration.GetSection($"Tenants:{tenant.Identifier}:Mail"));
+services.PostConfigureTenant<MailSettings>((_, settings) => settings.Host = settings.Host?.Trim());
+services.ValidateTenant<MailSettings>((_, settings) => !string.IsNullOrEmpty(settings.Host),
+    "A mail host is required.");
+```
+
+Use `ConfigureTenant<T>((tenant, settings) => ...)` for code-based configuration. Configure, post-configure and validation run in that order, with application defaults first in each phase. The first successful lookup caches the default options for that tenant until idle eviction or shutdown. This supports tenants discovered at runtime. Named options, snapshots and change monitors use the ordinary application options pipeline.
 
 ## Build and measure
 
