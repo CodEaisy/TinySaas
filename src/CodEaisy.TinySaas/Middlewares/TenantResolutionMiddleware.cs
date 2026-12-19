@@ -43,7 +43,7 @@ namespace CodEaisy.TinySaas.Middlewares
         /// try to resolve tenant, add it to <see cref="HttpContext"/> when available
         /// </summary>
         /// <param name="context"></param>
-        public virtual Task Invoke(HttpContext context)
+        public virtual async Task Invoke(HttpContext context)
         {
             Ensure.Argument.NotNull(context, nameof(context));
 
@@ -51,24 +51,16 @@ namespace CodEaisy.TinySaas.Middlewares
             {
                 if (current is not T { Enabled: true })
                     context.Items.Remove(MultitenancyConstants.TenantContextKey);
-                return _next(context);
+                await _next(context);
+                return;
             }
 
             var service = context.RequestServices.GetRequiredService<ITenantService<T>>();
-            var pending = service.GetTenantAsync();
-            if (!pending.IsCompletedSuccessfully)
-                return AwaitResolution(context, pending);
-
-            var tenant = pending.GetAwaiter().GetResult();
-            return Continue(context, tenant);
+            var tenant = await service.GetTenantAsync();
+            await Continue(context, tenant);
         }
 
-        private async Task AwaitResolution(HttpContext context, ValueTask<T> pending)
-        {
-            await Continue(context, await pending);
-        }
-
-        private Task Continue(HttpContext context, T tenant)
+        private async Task Continue(HttpContext context, T tenant)
         {
             if (tenant is { Enabled: true })
             {
@@ -80,7 +72,7 @@ namespace CodEaisy.TinySaas.Middlewares
                 _logger.LogDebug("Tenant not resolved.");
             }
 
-            return _next(context);
+            await _next(context);
         }
     }
 }
