@@ -66,9 +66,8 @@ public static class TenantOptionsExtensions
 
     private static void Register<T>(IServiceCollection services) where T : class, new()
     {
-        if (services.Any(d => d.ServiceType == typeof(Registration<T>)))
+        if (services.Any(d => d.ServiceType == typeof(ITenantScoped<IOptionsFactory<T>>)))
             return;
-        services.AddSingleton(new Registration<T>());
         services.AddOptions();
         services.AddTenantScoped<IOptionsFactory<T>>((provider, tenant) =>
         {
@@ -96,7 +95,6 @@ public static class TenantOptionsExtensions
             new TenantOptionsSnapshot<T>(request));
     }
 
-    private sealed class Registration<T> { }
     private sealed record ConfigureStep<T>(string Name, Action<ITenant, T> Apply);
     private sealed record PostConfigureStep<T>(string Name, Action<ITenant, T> Apply);
     private sealed record ValidationStep<T>(string Name, Func<ITenant, T, bool> Validate, string Message);

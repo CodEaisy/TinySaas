@@ -51,8 +51,8 @@ namespace CodEaisy.TinySaas.Samples.WebApi
             services.ConfigureTenant<TenantOption>((_, options) => options.Value = Guid.NewGuid());
 
             services.AddAuthentication(SimpleAuthenticationOptions.DefaultScheme).AddSimpleAuth();
-            services.AddAuthorization(options =>
-                options.AddPolicy(Policies.SimpleAuth, policy => policy.RequireClaim(ClaimTypes.Actor)));
+            services.AddAuthorizationBuilder()
+                .AddPolicy(Policies.SimpleAuth, policy => policy.RequireClaim(ClaimTypes.Actor));
 
             services.AddControllers();
         }

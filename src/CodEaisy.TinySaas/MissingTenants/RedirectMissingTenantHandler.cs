@@ -11,6 +11,10 @@ namespace CodEaisy.TinySaas.MissingTenants
     /// </summary>
     public class RedirectMissingTenantHandler : IMissingTenantHandler
     {
+        private static readonly Action<ILogger, string, Exception> _redirectingToDefaultTenant =
+            LoggerMessage.Define<string>(LogLevel.Information, new EventId(1, nameof(RedirectMissingTenantHandler)),
+                "Redirecting to default tenant {redirectUrl}");
+
         private readonly RequestDelegate _next;
         private readonly RedirectMissingTenantOptions _options;
 
@@ -48,7 +52,7 @@ namespace CodEaisy.TinySaas.MissingTenants
 
                 var redirectUrl = $"{_options.RedirectUrl}{httpContext.Request.Path.Value}{httpContext.Request.QueryString.ToUriComponent()}";
 
-                logger.LogInformation("Redirecting to default tenant {options}", _options);
+                _redirectingToDefaultTenant(logger, redirectUrl, null);
                 httpContext.Response.Redirect(redirectUrl);
                 return Task.CompletedTask;
             }

@@ -138,8 +138,13 @@ namespace CodEaisy.TinySaas.Tests
             try
             {
                 MultitenancyConstants.TenantIdKey = "HelloId";
+                using var originalKeyResponse = await _client.GetAsync(
+                    "http://localhost:5000/app?TinySaasTenantId=e5353c3f-36bf-43ba-a3ca-6827fecfe558");
+                Assert.Equal(HttpStatusCode.Redirect, originalKeyResponse.StatusCode);
+
                 using var response = await _client.GetAsync(GetUrl("app", "e5353c3f-36bf-43ba-a3ca-6827fecfe558"));
                 response.EnsureSuccessStatusCode();
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             }
             finally
             {
