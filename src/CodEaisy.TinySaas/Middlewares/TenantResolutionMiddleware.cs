@@ -56,9 +56,11 @@ namespace CodEaisy.TinySaas.Middlewares
 
             var service = context.RequestServices.GetRequiredService<ITenantService<T>>();
             var pending = service.GetTenantAsync();
-            return pending.IsCompletedSuccessfully
-                ? Continue(context, pending.Result)
-                : AwaitResolution(context, pending);
+            if (!pending.IsCompletedSuccessfully)
+                return AwaitResolution(context, pending);
+
+            var tenant = pending.GetAwaiter().GetResult();
+            return Continue(context, tenant);
         }
 
         private async Task AwaitResolution(HttpContext context, ValueTask<T> pending)
