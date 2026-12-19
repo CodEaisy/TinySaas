@@ -1,4 +1,3 @@
-using CodEaisy.TinySaas.Extensions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Hosting;
 
@@ -16,8 +15,6 @@ namespace CodEaisy.TinySaas.Samples.WebApi
                 .ConfigureWebHostDefaults(webBuilder =>
                 {
                     webBuilder.UseStartup<Startup>();
-                })
-                // add multitenant support
-                .ConfigureMultitenancy<MultitenantStartup, SimpleTenant>();
+                });
     }
 }

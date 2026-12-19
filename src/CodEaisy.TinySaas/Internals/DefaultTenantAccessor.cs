@@ -24,7 +24,7 @@ namespace CodEaisy.TinySaas.Internals
         /// </summary>
         public ITenant GetTenant()
         {
-            return _accessor.HttpContext.GetCurrentTenant<ITenant>();
+            return _accessor.HttpContext?.GetCurrentTenant<ITenant>();
         }
 
         T ITenantAccessor.GetTenant<T>()
