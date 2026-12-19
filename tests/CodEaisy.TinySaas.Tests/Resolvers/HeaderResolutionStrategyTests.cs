@@ -45,7 +45,6 @@ namespace CodEaisy.TinySaas.Tests.Resolvers
         public async Task ShouldResolve_WhenHeaderIs_Valid()
         {
             // Arrange
-            MultitenancyConstants.TenantIdKey = "TestTenantKey";
             const string tenantId = "e5353c3f-36bf-43ba-a3ca-6827fecfe558";
             _client.DefaultRequestHeaders.Add(MultitenancyConstants.TenantIdKey, tenantId);
 

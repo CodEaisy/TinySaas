@@ -1,13 +1,3 @@
-﻿using BenchmarkDotNet.Running;
+using BenchmarkDotNet.Running;
 
-namespace Benchmarks
-{
-    public static class Program
-    {
-        static void Main(string[] args)
-        {
-            BenchmarkRunner.Run<AppSingletonTests>();
-            BenchmarkRunner.Run<TenantSingletonTests>();
-        }
-    }
-}
+BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args);

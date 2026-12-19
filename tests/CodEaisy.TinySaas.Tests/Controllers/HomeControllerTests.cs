@@ -8,11 +8,15 @@ using Microsoft.Extensions.Logging.Abstractions;
 using CodEaisy.TinySaas.Samples.WebApi;
 using CodEaisy.TinySaas.Samples.WebApi.Services;
 using CodEaisy.TinySaas.Tests.Helpers;
-using Newtonsoft.Json;
+using System.Text.Json;
 using Xunit;
 
 namespace CodEaisy.TinySaas.Tests
 {
+    [CollectionDefinition("Tenant key", DisableParallelization = true)]
+    public class TenantKeyCollection { }
+
+    [Collection("Tenant key")]
     public class HomeControllerTests : IClassFixture<WebApplicationFactory<Startup>>
     {
         private readonly WebApplicationFactory<Startup> _factory;
@@ -46,7 +50,8 @@ namespace CodEaisy.TinySaas.Tests
             // Assert
             var result1 = await response1.Content.ReadAsStringAsync();
             var result2 = await response2.Content.ReadAsStringAsync();
-            Assert.True(response1.IsSuccessStatusCode);
+            response1.EnsureSuccessStatusCode();
+            response2.EnsureSuccessStatusCode();
             Assert.Equal(result1, result2);
         }
 
@@ -65,7 +70,8 @@ namespace CodEaisy.TinySaas.Tests
             // Assert
             var result1 = await response1.Content.ReadAsStringAsync();
             var result2 = await response2.Content.ReadAsStringAsync();
-            Assert.True(response1.IsSuccessStatusCode);
+            response1.EnsureSuccessStatusCode();
+            response2.EnsureSuccessStatusCode();
             Assert.NotEqual(result1, result2);
         }
 
@@ -84,10 +90,11 @@ namespace CodEaisy.TinySaas.Tests
             // Assert
             var result1 = await response1.Content.ReadAsStringAsync();
             var result2 = await response2.Content.ReadAsStringAsync();
-            var parsed1 = JsonConvert.DeserializeObject<OptionValues>(result1);
-            var parsed2 = JsonConvert.DeserializeObject<OptionValues>(result2);
+            var parsed1 = JsonSerializer.Deserialize<OptionValues>(result1, JsonSerializerOptions.Web);
+            var parsed2 = JsonSerializer.Deserialize<OptionValues>(result2, JsonSerializerOptions.Web);
 
-            Assert.True(response1.IsSuccessStatusCode);
+            response1.EnsureSuccessStatusCode();
+            response2.EnsureSuccessStatusCode();
             Assert.Equal(parsed1.AppOption, parsed2.AppOption);
             Assert.NotEqual(parsed1.TenantOption, parsed2.TenantOption);
         }
@@ -106,10 +113,11 @@ namespace CodEaisy.TinySaas.Tests
             // Assert
             var result1 = await response1.Content.ReadAsStringAsync();
             var result2 = await response2.Content.ReadAsStringAsync();
-            var parsed1 = JsonConvert.DeserializeObject<OptionValues>(result1);
-            var parsed2 = JsonConvert.DeserializeObject<OptionValues>(result2);
+            var parsed1 = JsonSerializer.Deserialize<OptionValues>(result1, JsonSerializerOptions.Web);
+            var parsed2 = JsonSerializer.Deserialize<OptionValues>(result2, JsonSerializerOptions.Web);
 
-            Assert.True(response1.IsSuccessStatusCode);
+            response1.EnsureSuccessStatusCode();
+            response2.EnsureSuccessStatusCode();
             Assert.Equal(parsed1.TenantOption, parsed2.TenantOption);
         }
 
@@ -126,15 +134,42 @@ namespace CodEaisy.TinySaas.Tests
         [Fact]
         public async Task App_ShouldUseUpdatedKey()
         {
-            // Arrange
-            MultitenancyConstants.TenantIdKey = "HelloId";
-            const string tenantId = "e5353c3f-36bf-43ba-a3ca-6827fecfe558";
+            var original = MultitenancyConstants.TenantIdKey;
+            try
+            {
+                MultitenancyConstants.TenantIdKey = "HelloId";
+                using var response = await _client.GetAsync(GetUrl("app", "e5353c3f-36bf-43ba-a3ca-6827fecfe558"));
+                response.EnsureSuccessStatusCode();
+            }
+            finally
+            {
+                MultitenancyConstants.TenantIdKey = original;
+            }
+        }
 
-            // Act
-            var response = await _client.GetAsync(GetUrl("app", tenantId));
+        [Fact]
+        public async Task Authentication_IsIsolatedWithinOneHost()
+        {
+            const string first = "e5353c3f-36bf-43ba-a3ca-6827fecfe558";
+            const string third = "f6811558-035f-48dd-9321-130f46cb94c6";
+            _client.DefaultRequestHeaders.Add("Authorization", "notreallyasecret");
 
-            // Assert
-            Assert.True(response.IsSuccessStatusCode);
+            using var accepted = await _client.GetAsync(GetUrl("auth", first));
+            using var rejected = await _client.GetAsync(GetUrl("auth", third));
+            using var repeated = await _client.GetAsync(GetUrl("auth", first));
+
+            Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
+        }
+
+        [Theory]
+        [InlineData("f6810558-035f-48dd-9321-130f46cb93c6")]
+        [InlineData("unknown")]
+        public async Task UnavailableTenants_AreRedirected(string identifier)
+        {
+            using var response = await _client.GetAsync(GetUrl("tenant", identifier));
+            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         }
 
         [Fact]
@@ -167,7 +202,7 @@ namespace CodEaisy.TinySaas.Tests
         }
 
         [Fact]
-        public async Task Authenticate_ShouldReturn403_WhenUserTrespasses()
+        public async Task Authenticate_ShouldReturn401_WhenUserTrespasses()
         {
             // Arrange
             const string method = "auth";
@@ -182,7 +217,7 @@ namespace CodEaisy.TinySaas.Tests
         }
 
         [Fact]
-        public async Task Authenticate_ShouldReturn403_WhenEmptyAuthHeader()
+        public async Task Authenticate_ShouldReturn401_WhenEmptyAuthHeader()
         {
             // Arrange
             const string method = "auth";

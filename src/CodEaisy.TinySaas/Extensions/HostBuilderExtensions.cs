@@ -1,5 +1,5 @@
 using System;
-using Autofac;
+using Microsoft.Extensions.DependencyInjection;
 using CodEaisy.TinySaas.Internals;
 using CodEaisy.TinySaas.Interfaces;
 using Microsoft.Extensions.Hosting;
@@ -12,7 +12,7 @@ namespace CodEaisy.TinySaas.Extensions
     public static class HostBuilderExtensions
     {
         /// <summary>
-        /// add multitenant service factory
+        /// Configure services once per enabled tenant.
         /// </summary>
         /// <param name="hostBuilder"></param>
         /// <typeparam name="TMultitenantStartup"></typeparam>
@@ -33,12 +33,13 @@ namespace CodEaisy.TinySaas.Extensions
         /// <param name="tenantServicesConfiguration"></param>
         /// <typeparam name="TTenant"></typeparam>
         public static IHostBuilder ConfigureMultitenancy<TTenant>(this IHostBuilder hostBuilder,
-            Action<TTenant, ContainerBuilder> tenantServicesConfiguration)
+            Action<TTenant, IServiceCollection> tenantServicesConfiguration)
             where TTenant : ITenant
         {
-            hostBuilder.UseServiceProviderFactory(new MultitenantServiceProviderFactory<TTenant>(tenantServicesConfiguration));
-
-            return hostBuilder;
+            ArgumentNullException.ThrowIfNull(tenantServicesConfiguration);
+            return hostBuilder.ConfigureServices((_, services) =>
+                services.AddSingleton(root =>
+                    new TenantServiceProviders<TTenant>(root, services, tenantServicesConfiguration)));
         }
     }
 }

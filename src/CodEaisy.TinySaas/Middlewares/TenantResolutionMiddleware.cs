@@ -43,31 +43,42 @@ namespace CodEaisy.TinySaas.Middlewares
         /// try to resolve tenant, add it to <see cref="HttpContext"/> when available
         /// </summary>
         /// <param name="context"></param>
-        public virtual async Task Invoke(HttpContext context)
+        public virtual Task Invoke(HttpContext context)
         {
             Ensure.Argument.NotNull(context, nameof(context));
 
-            if (!context.Items.ContainsKey(MultitenancyConstants.TenantContextKey))
+            if (context.Items.TryGetValue(MultitenancyConstants.TenantContextKey, out var current))
             {
-                var tenantService = context.RequestServices.GetRequiredService<ITenantService<T>>();
-                _logger.LogDebug("Resolving TenantContext using {loggerType}.", tenantService.GetType().Name);
-
-                var tenant = await tenantService.GetTenant();
-
-                if (tenant != null && tenant.Enabled)
-                {
-                    _logger.LogDebug("TenantContext Resolved. Adding to HttpContext.");
-                    context.SetCurrentTenant(tenant);
-                }
-                else
-                {
-                    _logger.LogDebug("TenantContext Not Resolved.");
-                }
+                if (current is not T { Enabled: true })
+                    context.Items.Remove(MultitenancyConstants.TenantContextKey);
+                return _next(context);
             }
 
-             //Continue processing
-            if (_next != null)
-                await _next(context);
+            var service = context.RequestServices.GetRequiredService<ITenantService<T>>();
+            var pending = service.GetTenantAsync();
+            return pending.IsCompletedSuccessfully
+                ? Continue(context, pending.Result)
+                : AwaitResolution(context, pending);
+        }
+
+        private async Task AwaitResolution(HttpContext context, ValueTask<T> pending)
+        {
+            await Continue(context, await pending);
+        }
+
+        private Task Continue(HttpContext context, T tenant)
+        {
+            if (tenant is { Enabled: true })
+            {
+                context.SetCurrentTenant(tenant);
+                _logger.LogDebug("Tenant resolved.");
+            }
+            else
+            {
+                _logger.LogDebug("Tenant not resolved.");
+            }
+
+            return _next(context);
         }
     }
 }

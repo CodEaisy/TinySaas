@@ -5,17 +5,14 @@
     <PackageTags>saas;authz</PackageTags>
     <Description>A set of authentication helpers for TinySaas</Description>
     <Authors>Mubarak Imam</Authors>
-    <TargetFrameworks>net7.0;net8.0</TargetFrameworks>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\CodEaisy.TinySaas\CodEaisy.TinySaas.csproj" PrivateAssets="all"/>
+    <ProjectReference Include="..\CodEaisy.TinySaas\CodEaisy.TinySaas.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.Core" Version="2.2.0" />
-    <PackageReference Include="Microsoft.AspNetCore.Authorization.Policy" Version="2.2.0" />
-    <PackageReference Include="Microsoft.AspNetCore.Routing" Version="2.2.2" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
 </Project>

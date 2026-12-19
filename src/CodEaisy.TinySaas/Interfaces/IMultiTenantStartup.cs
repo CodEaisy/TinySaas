@@ -1,4 +1,4 @@
-using Autofac;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CodEaisy.TinySaas.Interfaces
 {
@@ -12,7 +12,7 @@ namespace CodEaisy.TinySaas.Interfaces
         /// configure multi-tenant services
         /// </summary>
         /// <param name="tenant"></param>
-        /// <param name="container"></param>
-        void ConfigureServices(TTenant tenant, ContainerBuilder container);
+        /// <param name="services">Registrations local to this tenant.</param>
+        void ConfigureServices(TTenant tenant, IServiceCollection services);
     }
 }

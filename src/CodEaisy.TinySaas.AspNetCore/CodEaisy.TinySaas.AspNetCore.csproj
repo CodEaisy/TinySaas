@@ -5,7 +5,6 @@
     <PackageTags>saas;multitenancy</PackageTags>
     <Description>TinySaas ASP.NET Core extension library</Description>
     <Authors>Mubarak Imam</Authors>
-    <TargetFrameworks>net7.0;net8.0</TargetFrameworks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -13,7 +12,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.Http" Version="2.2.2" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
 </Project>
