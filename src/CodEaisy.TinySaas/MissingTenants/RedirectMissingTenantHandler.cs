@@ -13,7 +13,7 @@ namespace CodEaisy.TinySaas.MissingTenants
     {
         private static readonly Action<ILogger, string, Exception> _redirectingToDefaultTenant =
             LoggerMessage.Define<string>(LogLevel.Information, new EventId(1, nameof(RedirectMissingTenantHandler)),
-                "Redirecting to default tenant {redirectUrl}");
+                "Redirecting to default tenant {RedirectUrl}");
 
         private readonly RequestDelegate _next;
         private readonly RedirectMissingTenantOptions _options;

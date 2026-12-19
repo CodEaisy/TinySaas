@@ -97,7 +97,7 @@ namespace CodEaisy.TinySaas
         /// <remarks>Null values will cause an exception to be thrown</remarks>
         public static void Equal<T>(T left, T right, string message = "Values must be equal")
         {
-            That(left != null && right != null && left.Equals(right), message);
+            That(left is not null && right is not null && left.Equals(right), message);
         }
 
         /// <summary>
@@ -111,7 +111,7 @@ namespace CodEaisy.TinySaas
         /// <remarks>Null values will cause an exception to be thrown</remarks>
         public static void NotEqual<T>(T left, T right, string message = "Values must not be equal")
         {
-            That(left != null && right != null && !left.Equals(right), message);
+            That(left is not null && right is not null && !left.Equals(right), message);
         }
 
         /// <summary>
@@ -183,7 +183,7 @@ namespace CodEaisy.TinySaas
             /// <exception cref="System.ArgumentNullException">
             ///     Thrown if <paramref name="value" /> is null
             /// </exception>
-            public static void NotNull(object value, string paramName = "")
+            public static void NotNullArgument(object value, string paramName = "")
             {
                 That<ArgumentNullException>(value != null, paramName);
             }
