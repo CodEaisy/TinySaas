@@ -21,20 +21,13 @@ namespace CodEaisy.TinySaas.Samples.WebApi
     {
         private const string _tenancyConfig = "TenancyConfig";
 
-        public Startup(IConfiguration configuration)
-        {
-            Configuration = configuration;
-        }
-
-        public IConfiguration Configuration { get; }
-
         // This method gets called by the runtime. Use this method to add services to the container.
-        public void ConfigureServices(IServiceCollection services)
+        public static void ConfigureServices(IServiceCollection services)
         {
             // required to use ConfigTenancyStore
             services
                 .AddOptions<ConfigTenancyOptions<SimpleTenant>>()
-                .Bind(Configuration.GetSection(_tenancyConfig));
+                .BindConfiguration(_tenancyConfig);
 
             // add multitenancy support,
             // added Tenant Model, Tenant Store provider, and resolution strategy
@@ -47,7 +40,7 @@ namespace CodEaisy.TinySaas.Samples.WebApi
                 .AddPerTenantAuthorization();
 
             // add app level option
-            services.AddOptions<AppOption>().Bind(Configuration.GetSection(AppOption.Key));
+            services.AddOptions<AppOption>().BindConfiguration(AppOption.Key);
 
             // add global singleton service
             services.AddSingleton<AppSingleton>();
@@ -65,7 +58,7 @@ namespace CodEaisy.TinySaas.Samples.WebApi
         }
 
         // This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
-        public void Configure(IApplicationBuilder app, IWebHostEnvironment env)
+        public static void Configure(IApplicationBuilder app, IWebHostEnvironment env)
         {
             if (env.IsDevelopment())
             {

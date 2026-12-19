@@ -32,8 +32,8 @@ namespace CodEaisy.TinySaas.Middlewares
             RequestDelegate next,
             ILogger<TenantResolutionMiddleware<T>> logger)
         {
-            Ensure.Argument.NotNull(next, nameof(next));
-            Ensure.Argument.NotNull(logger, nameof(logger));
+            Ensure.Argument.NotNullArgument(next, nameof(next));
+            Ensure.Argument.NotNullArgument(logger, nameof(logger));
 
             _next = next;
             _logger = logger;
@@ -45,7 +45,7 @@ namespace CodEaisy.TinySaas.Middlewares
         /// <param name="context"></param>
         public virtual async Task Invoke(HttpContext context)
         {
-            Ensure.Argument.NotNull(context, nameof(context));
+            Ensure.Argument.NotNullArgument(context, nameof(context));
 
             if (context.Items.TryGetValue(MultitenancyConstants.TenantContextKey, out var current))
             {

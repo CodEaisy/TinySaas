@@ -32,7 +32,7 @@ namespace CodEaisy.TinySaas.Authorization
         /// <param name="next"></param>
         protected MultitenantAuthorizationMiddleware(RequestDelegate next)
         {
-            Ensure.Argument.NotNull(next);
+            Ensure.Argument.NotNullArgument(next);
             _next = next;
         }
 
@@ -43,8 +43,8 @@ namespace CodEaisy.TinySaas.Authorization
         /// <param name="policyProvider"></param>
         public async Task Invoke(HttpContext context, IAuthorizationPolicyProvider policyProvider)
         {
-            Ensure.Argument.NotNull(context);
-            Ensure.Argument.NotNull(policyProvider);
+            Ensure.Argument.NotNullArgument(context);
+            Ensure.Argument.NotNullArgument(policyProvider);
 
             var endpoint = context.Features.Get<IEndpointFeature>()?.Endpoint;
             var policyProvider_ = policyProvider;

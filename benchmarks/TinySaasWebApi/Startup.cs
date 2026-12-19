@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Builder;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using CodEaisy.TinySaas;
 using CodEaisy.TinySaas.Extensions;
@@ -14,19 +13,12 @@ namespace TinySaasWebApi
     {
         private const string _tenancyConfig = "TenancyConfig";
 
-        public Startup(IConfiguration configuration)
-        {
-            Configuration = configuration;
-        }
-
-        public IConfiguration Configuration { get; }
-
         // This method gets called by the runtime. Use this method to add services to the container.
-        public void ConfigureServices(IServiceCollection services)
+        public static void ConfigureServices(IServiceCollection services)
         {
             // required to use ConfigTenancyStore
             services.AddOptions<ConfigTenancyOptions<SimpleTenant>>()
-                .Bind(Configuration.GetSection(_tenancyConfig));
+                .BindConfiguration(_tenancyConfig);
 
             // add multitenancy support,
             // added Tenant Model, Tenant Store provider, and resolution strategy
@@ -40,7 +32,7 @@ namespace TinySaasWebApi
         }
 
         // This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
-        public void Configure(IApplicationBuilder app)
+        public static void Configure(IApplicationBuilder app)
         {
             // Resolve the tenant before any middleware that needs tenant services.
             app.UseMultitenancy<SimpleTenant>()
