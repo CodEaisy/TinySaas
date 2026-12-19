@@ -37,7 +37,7 @@ jobs:
       - name: Pack
         run: dotnet pack src -c Release --no-restore --verbosity normal -o app
       - name: NuGet login (OIDC to temporary API key)
-        uses: NuGet/login@e12aa70ccb4d344b799c19f5ceef68a8fb96164d
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
         id: nuget-login
         with:
           user: ${{ secrets.NUGET_USER }}
