@@ -7,6 +7,7 @@
     <PackageId>$(AssemblyName)</PackageId>
     <PackageReleaseNotes>https://github.com/CodEaisy/TinySaas</PackageReleaseNotes>
     <PackageProjectUrl>https://github.com/CodEaisy/TinySaas</PackageProjectUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryType>git</RepositoryType>
     <RepositoryUrl>https://github.com/CodEaisy/TinySaas</RepositoryUrl>
@@ -37,6 +38,7 @@
   </ItemGroup>
   
   <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="/" />
     <PackageReference Include="MinVer" Version="5.0.0">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
