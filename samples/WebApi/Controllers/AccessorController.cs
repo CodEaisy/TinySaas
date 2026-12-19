@@ -1,5 +1,5 @@
-﻿using CodEaisy.TinySaas.Interfaces;
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
+using CodEaisy.TinySaas.Interfaces;
 
 namespace CodEaisy.TinySaas.Samples.WebApi.Controllers
 {

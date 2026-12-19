@@ -23,7 +23,9 @@ namespace CodEaisy.TinySaas.Samples.WebApi.Authentication
             ITenantAccessor tenants,
             IOptionsMonitor<SimpleAuthenticationOptions> options,
             ILoggerFactory logger,
-            UrlEncoder encoder) : base(options, logger, encoder)
+            UrlEncoder encoder
+        )
+            : base(options, logger, encoder)
         {
             _tenants = tenants;
         }
@@ -34,8 +36,10 @@ namespace CodEaisy.TinySaas.Samples.WebApi.Authentication
         /// <returns>authentication result</returns>
         protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
         {
-            var hasApiKey = Request.Headers.TryGetValue(SimpleAuthenticationOptions.AuthHeaderKey,
-                out var apiKeyHeaderValues);
+            var hasApiKey = Request.Headers.TryGetValue(
+                SimpleAuthenticationOptions.AuthHeaderKey,
+                out var apiKeyHeaderValues
+            );
 
             if (!hasApiKey)
             {
@@ -47,15 +51,12 @@ namespace CodEaisy.TinySaas.Samples.WebApi.Authentication
             var secret = _tenants.GetTenant<SimpleTenant>()?.AuthSecret;
             if (!string.IsNullOrEmpty(secret) && providedApiKey == secret)
             {
-                var claims = new List<Claim>
-                {
-                    new Claim(ClaimTypes.Actor, "Known User"),
-                };
+                var claims = new List<Claim> { new Claim(ClaimTypes.Actor, "Known User") };
 
-                var identity = new ClaimsIdentity(claims, Options.AuthenticationType);
+                var identity = new ClaimsIdentity(claims, SimpleAuthenticationOptions.AuthenticationType);
                 var identities = new List<ClaimsIdentity> { identity };
                 var principal = new ClaimsPrincipal(identities);
-                var ticket = new AuthenticationTicket(principal, Options.Scheme);
+                var ticket = new AuthenticationTicket(principal, SimpleAuthenticationOptions.Scheme);
 
                 return await Task.FromResult(AuthenticateResult.Success(ticket));
             }
