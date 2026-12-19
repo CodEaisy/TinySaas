@@ -16,17 +16,10 @@ namespace CodEaisy.TinySaas.Samples.WebApi.Authentication
     /// </summary>
     public class SimpleAuthenticationHandler : AuthenticationHandler<SimpleAuthenticationOptions>
     {
-        #if NET7_0
-            public SimpleAuthenticationHandler(
-            IOptionsMonitor<SimpleAuthenticationOptions> options,
-            ILoggerFactory logger,
-            UrlEncoder encoder, ISystemClock clock) : base(options, logger, encoder, clock)
-        #else
-            public SimpleAuthenticationHandler(
+        public SimpleAuthenticationHandler(
             IOptionsMonitor<SimpleAuthenticationOptions> options,
             ILoggerFactory logger,
             UrlEncoder encoder) : base(options, logger, encoder)
-        #endif
         {
         }
 

@@ -1,44 +1,21 @@
 using CodEaisy.TinySaas.Interfaces;
+using CodEaisy.TinySaas.Internals;
 using CodEaisy.TinySaas.Middlewares;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
 
-namespace CodEaisy.TinySaas.Extensions
+namespace CodEaisy.TinySaas.Extensions;
+
+/// <summary>Multitenancy pipeline extensions.</summary>
+public static class ApplicationBuilderExtensions
 {
-    /// <summary>
-    /// appbuilder extensions
-    /// </summary>
-    public static class ApplicationBuilderExtensions
+    /// <summary>Resolve the tenant and apply any configured tenant services.</summary>
+    public static IApplicationBuilder UseMultitenancy<TTenant>(this IApplicationBuilder app)
+        where TTenant : class, ITenant
     {
-        /// <summary>
-        /// add multitenant container
-        /// </summary>
-        /// <param name="app"></param>
-        /// <typeparam name="TTenant"></typeparam>
-        internal static IApplicationBuilder UseMultitenantContainer<TTenant>(this IApplicationBuilder app)
-            where TTenant : class, ITenant
-            => app.UseMiddleware<MultitenantContainerMiddleware<TTenant>>()
-                .UseTenantResolutionMiddleware<TTenant>();
-
-        /// <summary>
-        /// adds tenant resolution middleware
-        /// </summary>
-        /// <param name="app"></param>
-        /// <typeparam name="TTenant"></typeparam>
-        internal static IApplicationBuilder UseTenantResolutionMiddleware<TTenant>(this IApplicationBuilder app)
-            where TTenant : ITenant
-            => app.UseMiddleware<TenantResolutionMiddleware<TTenant>>();
-
-        #region UseMultitenancy
-
-        /// <summary>
-        /// add multitenancy with custom tenant model
-        /// </summary>
-        /// <param name="app"></param>
-        /// <typeparam name="TTenant"></typeparam>
-        public static IApplicationBuilder UseMultitenancy<TTenant>(this IApplicationBuilder app)
-            where TTenant : class, ITenant
-            => app.UseMultitenantContainer<TTenant>();
-
-        #endregion
+        app.UseMiddleware<TenantResolutionMiddleware<TTenant>>();
+        if (app.ApplicationServices.GetService<TenantServiceProviders<TTenant>>() != null)
+            app.UseMiddleware<TenantScopeMiddleware<TTenant>>();
+        return app;
     }
 }

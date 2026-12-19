@@ -34,7 +34,10 @@ namespace CodEaisy.TinySaas.Internals
         /// Get the current tenant
         /// </summary>
         /// <returns>tenant</returns>
-        public async Task<T> GetTenant()
+        public Task<T> GetTenant() => GetTenantAsync().AsTask();
+
+        /// <inheritdoc />
+        public async ValueTask<T> GetTenantAsync()
         {
             var tenantIdentifier = await _tenantResolutionStrategy.GetTenantIdentifierAsync();
             return await _tenantStore.GetTenant(tenantIdentifier);

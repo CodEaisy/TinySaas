@@ -7,10 +7,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Autofac" Version="6.2.0" />
-  </ItemGroup>
-
-  <ItemGroup>
     <ProjectReference Include="..\..\src\CodEaisy.TinySaas.AspNetCore\CodEaisy.TinySaas.AspNetCore.csproj" />
     <ProjectReference Include="..\..\src\CodEaisy.TinySaas.Auth\CodEaisy.TinySaas.Auth.csproj" />
   </ItemGroup>

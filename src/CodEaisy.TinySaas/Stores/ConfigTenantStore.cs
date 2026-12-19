@@ -1,4 +1,5 @@
-using System.Collections.Concurrent;
+using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -16,7 +17,7 @@ namespace CodEaisy.TinySaas.Stores
         /// <summary>
         /// list of available tenants
         /// </summary>
-        public List<TTenant> Tenants { get; set; }
+        public List<TTenant> Tenants { get; set; } = [];
     }
 
     /// <summary>
@@ -25,7 +26,8 @@ namespace CodEaisy.TinySaas.Stores
     /// <typeparam name="T"></typeparam>
     public class ConfigTenantStore<T> : ITenantStore<T> where T: class, ITenant
     {
-        private readonly ConcurrentDictionary<string, T> _allTenants;
+        private readonly FrozenDictionary<string, T> _allTenants;
+        private readonly IEnumerable<T> _tenants;
 
         /// <summary>
         /// ctor
@@ -33,8 +35,8 @@ namespace CodEaisy.TinySaas.Stores
         /// <param name="options"></param>
         public ConfigTenantStore(IOptions<ConfigTenancyOptions<T>> options)
         {
-            _allTenants = new ConcurrentDictionary<string, T>(options.Value.Tenants
-                .ToDictionary(x => x.Identifier, x => x));
+            _allTenants = options.Value.Tenants.ToFrozenDictionary(x => x.Identifier, StringComparer.Ordinal);
+            _tenants = _allTenants.Values;
         }
 
         /// <summary>
@@ -58,7 +60,7 @@ namespace CodEaisy.TinySaas.Stores
         /// <returns>all tenant</returns>
         public ValueTask<IEnumerable<T>> GetAllTenants()
         {
-            return new ValueTask<IEnumerable<T>>(_allTenants.Values);
+            return new ValueTask<IEnumerable<T>>(_tenants);
         }
     }
 }

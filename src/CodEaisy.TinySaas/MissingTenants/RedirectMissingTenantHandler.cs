@@ -33,13 +33,13 @@ namespace CodEaisy.TinySaas.MissingTenants
         /// redirect missing tenant to specified url
         /// </summary>
         /// <param name="httpContext"></param>
-        public async Task Invoke(HttpContext httpContext)
+        public Task Invoke(HttpContext httpContext)
         {
             if (httpContext
                 .Items
                 .ContainsKey(MultitenancyConstants.TenantContextKey))
             {
-                await _next.Invoke(httpContext).ConfigureAwait(false);
+                return _next(httpContext);
             }
             else
             {
@@ -50,6 +50,7 @@ namespace CodEaisy.TinySaas.MissingTenants
 
                 logger.LogInformation("Redirecting to default tenant {options}", _options);
                 httpContext.Response.Redirect(redirectUrl);
+                return Task.CompletedTask;
             }
         }
     }

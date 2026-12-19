@@ -4,7 +4,7 @@
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=CodEaisy_TinySaas&metric=coverage)](https://sonarcloud.io/dashboard?id=CodEaisy_TinySaas)
 [![Nuget (with prereleases)](https://buildstats.info/nuget/codeaisy.tinysaas?includePreReleases=true)][nuget_link]
 
-TinySaas is a C# library for building multitenant applications with .NET Core 3.0+
+TinySaas is a C# library for building multitenant applications with ASP.NET Core on .NET 9, 10, and 11.
 
 ## Supported Use Cases
 
@@ -20,117 +20,73 @@ TinySaas is a C# library for building multitenant applications with .NET Core 3.
 
 ## Quickstart
 
-- Add dependency to [CodEaisy.TinySaas][nuget_link] from Nuget
+Reference `CodEaisy.TinySaas.AspNetCore` in an ASP.NET Core application. The following example uses the built-in .NET dependency injection container and selects a tenant with the `TinySaasTenantId` header.
 
-```bash
-dotnet add package CodEaisy.TinySaas.AspNetCore --version 1.0.0
+```csharp
+using CodEaisy.TinySaas;
+using CodEaisy.TinySaas.Extensions;
+using CodEaisy.TinySaas.Interfaces;
+using CodEaisy.TinySaas.Resolvers;
+using CodEaisy.TinySaas.Stores;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.Configure<ConfigTenancyOptions<Tenant>>(options =>
+{
+    options.Tenants.Add(new Tenant { Identifier = "north", Enabled = true });
+    options.Tenants.Add(new Tenant { Identifier = "south", Enabled = true });
+});
+builder.Services.AddMultitenancy<Tenant, ConfigTenantStore<Tenant>, HeaderResolutionStrategy>();
+
+builder.Host.ConfigureMultitenancy<Tenant>((tenant, services) =>
+{
+    services.AddSingleton(new TenantInfo(tenant.Identifier, Guid.NewGuid()));
+});
+
+var app = builder.Build();
+app.UseMultitenancy<Tenant>();
+app.MapGet("/", (HttpContext context) =>
+{
+    if (context.GetCurrentTenant<Tenant>() is null)
+        return Results.NotFound();
+
+    return Results.Ok(context.RequestServices.GetRequiredService<TenantInfo>());
+});
+app.Run();
+
+record TenantInfo(string Identifier, Guid InstanceId);
+
+class Tenant : ITenant
+{
+    public string Identifier { get; set; } = "";
+    public bool Enabled { get; set; }
+}
 ```
 
-- In `Startup.cs`, add the following inside the `ConfigureServices` method.
+Repeated requests with `TinySaasTenantId: north` return the same instance ID. Switch the header to `south` to see a different ID. A tenant identifier selects the tenant. Authenticate callers and verify their access before returning tenant data.
 
-  ```csharp
-    public void ConfigureServices(IServiceCollection services)
-    {
-        // register all global singleton services here, and also dependencies for your TenantStore and ResolutionStrategy if any
+The [Web API sample](samples/WebApi) demonstrates configuration binding, middleware for missing tenants, options, and per-tenant authentication and authorization.
 
-        // ...
+## Migrating tenant registration
 
-        // OPTION 1
-        services.AddMultitenancy<Tenant, TenantStore<Tenant>, TenantResolutionStrategy>();
+The second parameter of `IMultitenantStartup<T>.ConfigureServices` and the `ConfigureMultitenancy<T>` callback is now `IServiceCollection`. Register services directly using `AddSingleton`, `AddScoped`, or `AddTransient`. Remove the previous container packages, intermediate collection and `Populate` call. The startup class overload remains available as `ConfigureMultitenancy<MultitenantStartup, Tenant>()`.
 
-        // OPTION 2
-        // uses default `CodEaisy.TinySaas.Model.TinyTenant` as tenant model
-        services.AddMultitenancy<TenantStore<TinyTenant>, TenantResolutionStrategy>();
+- Use `AddMultitenancy` and `UseMultitenancy` alone if you only need tenant resolution. Missing and disabled tenants continue through the application pipeline without tenant services. Add a missing-tenant handler before endpoints that require a tenant.
+- Each enabled tenant with local registrations gets one provider on first use. Identifiers are case-sensitive. Providers stay cached until host shutdown, so use stable identifiers from a trusted store. Tenant configuration runs once per identifier and may run concurrently for different tenants.
+- Closed application singletons are shared. Some registrations, including factories, disposable services and multiple implementations, can be resolved when the first tenant provider is created. The application owns their disposal. Open generic registrations (including options caches) and wildcard keyed registrations are instantiated per provider.
+- Tenant registrations follow application registrations. A single lookup returns the last registration. Scoped services resolved downstream of `UseMultitenancy` live in the tenant request scope, which is disposed when downstream middleware returns. Put multitenancy before middleware that needs tenant-specific services.
 
-        // ...
+## Build and measure
 
-        // services.AddControllers();
-    }
-  ```
+Use the .NET 11 SDK to build all three targets. Install the ASP.NET Core 9, 10 and 11 runtimes to run the complete test suite.
 
-  Then, add the following in the `Configure` method
-
-  ```csharp
-  public void Configure(IApplicationBuilder app, IWebHostEnvironment env)
-  {
-      if (env.IsDevelopment())
-      {
-          app.UseDeveloperExceptionPage();
-      }
-
-      // enable multitenant support, with missing tenant handler and tenant container
-
-      // OPTION 1
-      // missing tenant handler has a dependency that can be provided immediately
-      app.UseMultitenancy<Tenant, MissingTenantHandler, MissingTenantOptions>(missingTenantOptions);
-
-      // OPTION 2
-      // missing tenant handler does not have a dependency or dependency is already registered in services
-      app.UseMultitenancy<Tenant, MissingTenantHandler>();
-
-      // OPTION 3
-      // Use `SimpleTenant` as tenant model, and missing tenant handler does not have a dependency or dependency is already registered in services
-      app.UseMultitenancy<TMissingTenantHandler>()
-
-      // ...
-  }
-  ```
-
-- In `Program.cs`, add the following in the `CreateHostBuilder` method.
-
-  ```csharp
-  public static IHostBuilder CreateHostBuilder(string[] args) =>
-        Host.CreateDefaultBuilder(args)
-            .ConfigureWebHostDefaults(webBuilder =>
-            {
-                webBuilder.UseStartup<Startup>();
-            })
-            // OPTION 1: add multitenant support via TenantStartup class
-            .ConfigureMultitenancy<TenantStartup, Tenant>();
-            // OPTION 2: add multitenant support via static method
-            .ConfigureMultitenancy<Tenant>(ClassName.StaticMethodName);
-  ```
-
-  **NOTE**:
-  - `Tenant` must implement `CodEaisy.TinySaas.Interface`  `ITenant`.
-  - `TenantStore` must implement `CodEaisy.TinySaas.Interface.ITenantStore`.
-  - `TenantResolutionStrategy` must implement `CodEaisy.TinySaas.Interface.ITenantResolutionStrategy` respectively.
-  - `TenantStartup` must implement `IMultitenantStartup`
-  - `ClassName.StaticMethodName` must be of type `System.Action<TTenant, Autofac.ContainerBuilder>` where `TTenant` implements `ITenant`
-
-## Benchmarks
-
-Here, we show the performance report of an application singleton in a default ASP.NET application and an application singleton in a TinySaas ASP.NET application.
-
-``` ini
-BenchmarkDotNet=v0.13.1, OS=macOS Big Sur 11.5.2 (20G95) [Darwin 20.6.0]
-Intel Core i9-9880H CPU 2.30GHz, 1 CPU, 16 logical and 8 physical cores
-.NET SDK=5.0.400
-  [Host]        : .NET Core 3.1.5 (CoreCLR 4.700.20.26901, CoreFX 4.700.20.27001), X64 RyuJIT
-  .NET 5.0      : .NET 5.0.9 (5.0.921.35908), X64 RyuJIT
-  .NET Core 3.1 : .NET Core 3.1.5 (CoreCLR 4.700.20.26901, CoreFX 4.700.20.27001), X64 RyuJIT
+```sh
+dotnet build src -c Release
+dotnet test tests/CodEaisy.TinySaas.Tests -c Release --no-build
+dotnet run --project benchmarks/Benchmarks -c Release -f net10.0 -- --filter '*' --job short --inProcess --iterationCount 8
 ```
 
-### App Singleton in Default ASP.NET vs App Singleton in TinySaas
-
-|  Method |           Job |       Runtime | Instance |     Mean |    Error |   StdDev | Ratio | RatioSD |
-|-------- |-------------- |-------------- |--------- |---------:|---------:|---------:|------:|--------:|
-| HttpGet |      .NET 5.0 |      .NET 5.0 |  Default | 43.95 μs | 0.791 μs | 1.598 μs |  0.90 |    0.04 |
-| HttpGet | .NET Core 3.1 | .NET Core 3.1 |  Default | 50.06 μs | 0.979 μs | 1.088 μs |  1.00 |    0.00 |
-|         |               |               |          |          |          |          |       |         |
-| HttpGet |      .NET 5.0 |      .NET 5.0 | TinySaas | 64.24 μs | 0.291 μs | 0.272 μs |  0.92 |    0.03 |
-| HttpGet | .NET Core 3.1 | .NET Core 3.1 | TinySaas | 69.96 μs | 1.389 μs | 1.993 μs |  1.00 |    0.00 |
-
-### Tenant Singleton in TinySaas
-
-|  Method |           Job |       Runtime | Instance |     Mean |    Error |   StdDev | Ratio | RatioSD |
-|-------- |-------------- |-------------- |--------- |---------:|---------:|---------:|------:|--------:|
-| HttpGet |      .NET 5.0 |      .NET 5.0 | TinySaas | 64.89 μs | 0.237 μs | 0.185 μs |  0.88 |    0.02 |
-| HttpGet | .NET Core 3.1 | .NET Core 3.1 | TinySaas | 74.95 μs | 1.437 μs | 1.869 μs |  1.00 |    0.00 |
-
-## Requirements
-
-ASP.NET Core 3.1+
+The BenchmarkDotNet suite measures warm HTTP requests through ASP.NET Core TestServer. It compares a plain MVC endpoint with TinySaas endpoints resolving an application singleton and a tenant singleton. It checks HTTP success and reports elapsed time and managed allocations. Change `-f` to `net9.0` or `net11.0` to measure those runtimes.
 
 ## Changelog
 
