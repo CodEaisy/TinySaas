@@ -10,7 +10,7 @@ namespace CodEaisy.TinySaas.Samples.WebApi.Authentication
     {
         public const string AuthHeaderKey = "Authorization";
         public const string DefaultScheme = "ApiKey";
-        public string Scheme => DefaultScheme;
-        public string AuthenticationType => DefaultScheme;
+        public static string Scheme => DefaultScheme;
+        public static string AuthenticationType => DefaultScheme;
     }
 }

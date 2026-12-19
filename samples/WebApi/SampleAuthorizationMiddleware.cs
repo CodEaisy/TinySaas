@@ -15,11 +15,11 @@ namespace CodEaisy.TinySaas.Samples.WebApi
         /// ctor
         /// </summary>
         /// <param name="next"></param>
-        public SampleAuthorizationMiddleware(RequestDelegate next) : base(next)
-        {
-        }
+        public SampleAuthorizationMiddleware(RequestDelegate next)
+            : base(next) { }
 
         protected override IReadOnlyList<IAuthorizeData> GetAuthorizeData(Endpoint endpoint) =>
-            endpoint?.Metadata.GetOrderedMetadata<IAuthorizeData>() ?? Array.Empty<IAuthorizeData>();
+            endpoint?.Metadata.GetOrderedMetadata<IAuthorizeData>()
+            ?? Array.Empty<IAuthorizeData>();
     }
 }
