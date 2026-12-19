@@ -126,6 +126,10 @@ dotnet run --project benchmarks/Benchmarks -c Release -f net10.0 -- --filter '*'
 
 The BenchmarkDotNet suite measures warm HTTP requests through ASP.NET Core TestServer. It compares a plain MVC endpoint with TinySaas endpoints resolving an application singleton and a tenant singleton. It checks HTTP success and reports elapsed time and managed allocations. Change `-f` to `net9.0` or `net11.0` to measure those runtimes.
 
+## Publishing
+
+The release workflow uses NuGet Trusted Publishing with GitHub Actions OIDC. Configure a trusted publishing policy on nuget.org for repository owner `CodEaisy`, repository `TinySaas`, and workflow file `release.yml`. Add the NuGet profile name (not email address) as the GitHub Actions secret `NUGET_USER`. The workflow requests a short-lived publishing key immediately before pushing packages.
+
 ## Changelog
 
 [Learn about the latest improvements][changelog].
