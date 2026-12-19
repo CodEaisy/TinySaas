@@ -16,8 +16,8 @@ internal sealed class TenantEntry<TService>(TService value) : IDisposable, IAsyn
     {
         if (Reference.Value is IDisposable disposable)
             disposable.Dispose();
-        else if (Reference.Value is IAsyncDisposable)
-            throw new InvalidOperationException($"Dispose the host asynchronously to release {typeof(TService).Name}.");
+        else if (Reference.Value is IAsyncDisposable asyncDisposable)
+            asyncDisposable.DisposeAsync().AsTask().GetAwaiter().GetResult();
     }
 
     public ValueTask DisposeAsync()

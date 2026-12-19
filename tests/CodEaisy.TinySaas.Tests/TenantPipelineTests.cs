@@ -19,6 +19,7 @@ namespace CodEaisy.TinySaas.Tests;
 
 public class TenantPipelineTests
 {
+    private static readonly string[] ExpectedTenantRegistrations = ["app", "one", "two"];
     [Fact]
     public async Task ConcurrentRequestsResolveOnceAndShareOnlyTheTenantService()
     {
@@ -230,7 +231,7 @@ public class TenantPipelineTests
             var keyed = Assert.Single(services.GetKeyedServices<TenantService>(KeyedService.AnyKey));
             Assert.Equal("keyed", keyed.Identifier);
             var instances = services.GetServices<TenantService>().ToArray();
-            Assert.Equal(new[] { "app", "one", "two" }, instances.Select(service => service.Identifier));
+            Assert.Equal(ExpectedTenantRegistrations, instances.Select(service => service.Identifier));
             Assert.Same(services.GetRequiredService<TenantService>(), instances[2]);
             return Task.CompletedTask;
         });
