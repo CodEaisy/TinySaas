@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
 using Xunit;
 
 namespace CodEaisy.TinySaas.Tests;
@@ -282,6 +283,66 @@ public class TenantPipelineTests
     }
 
     [Fact]
+    public async Task NamedOptionsAndSnapshotUseTheCurrentTenant()
+    {
+        await using var root = Build(services =>
+        {
+            services.ConfigureTenant<Settings>((tenant, options) => options.Value = tenant.Identifier);
+            services.ConfigureTenant<Settings>("mail", (tenant, options) => options.Value = tenant.Identifier);
+            services.PostConfigureTenant<Settings>("mail", (_, options) => options.Value += "-post");
+            services.ValidateTenant<Settings>("mail", (_, options) => options.Value.EndsWith("-post"), "Invalid");
+        });
+
+        var pipeline = Pipeline(root, ctx =>
+        {
+            var tenant = ctx.GetCurrentTenant<SimpleTenant>().Identifier;
+            var options = ctx.RequestServices.GetRequiredService<IOptions<Settings>>();
+            var snapshot = ctx.RequestServices.GetRequiredService<IOptionsSnapshot<Settings>>();
+            var monitor = ctx.RequestServices.GetRequiredService<IOptionsMonitor<Settings>>();
+            Assert.Equal(tenant, options.Value.Value);
+            Assert.Equal(tenant + "-post", snapshot.Get("mail").Value);
+            Assert.Same(snapshot.Get("mail"), snapshot.Get("mail"));
+            Assert.Equal(tenant + "-post", monitor.Get("mail").Value);
+            return Task.CompletedTask;
+        });
+
+        await pipeline(Request("north"));
+        await pipeline(Request("south"));
+        await pipeline(Request("north"));
+    }
+
+    [Fact]
+    public async Task TenantMonitorInvalidatesNamedValuesAndNotifiesSubscribers()
+    {
+        var revisions = new ConcurrentDictionary<string, int>();
+        var sources = new ConcurrentDictionary<string, TestChangeTokenSource<Settings>>();
+        await using var root = Build(services =>
+        {
+            services.AddTenantScoped<IOptionsChangeTokenSource<Settings>>((_, tenant) =>
+                sources.GetOrAdd(tenant.Identifier, _ => new TestChangeTokenSource<Settings>("dynamic")));
+            services.ConfigureTenant<Settings>("dynamic", (tenant, options) =>
+                options.Value = tenant.Identifier + "-" + revisions.GetOrAdd(tenant.Identifier, 0));
+        });
+
+        var pipeline = Pipeline(root, ctx =>
+        {
+            var tenant = ctx.GetCurrentTenant<SimpleTenant>().Identifier;
+            var monitor = ctx.RequestServices.GetRequiredService<IOptionsMonitor<Settings>>();
+            var notifications = new ConcurrentQueue<string>();
+            using var subscription = monitor.OnChange((value, name) => notifications.Enqueue(name + ":" + value.Value));
+            Assert.Equal(tenant + "-0", monitor.Get("dynamic").Value);
+            revisions[tenant] = 1;
+            sources[tenant].Signal();
+            Assert.Equal(tenant + "-1", monitor.Get("dynamic").Value);
+            Assert.Contains("dynamic:" + tenant + "-1", notifications);
+            return Task.CompletedTask;
+        });
+
+        await pipeline(Request("north"));
+        await pipeline(Request("south"));
+    }
+
+    [Fact]
     public async Task IdleEvictionProtectsActiveRequestsAndRecreatesReleasedResources()
     {
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
@@ -336,6 +397,19 @@ public class TenantPipelineTests
     public sealed class Settings
     {
         public string Value { get; set; }
+    }
+
+    private sealed class TestChangeTokenSource<T>(string name) : IOptionsChangeTokenSource<T>
+    {
+        private CancellationTokenSource _token = new();
+        public string Name => name;
+        public IChangeToken GetChangeToken() => new CancellationChangeToken(_token.Token);
+        public void Signal()
+        {
+            var previous = Interlocked.Exchange(ref _token, new CancellationTokenSource());
+            previous.Cancel();
+            previous.Dispose();
+        }
     }
 
     private static ServiceProvider Build(Action<IServiceCollection> configure)
